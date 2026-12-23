@@ -1,0 +1,47 @@
+# [open-source-migrate.mjs 自动迁移] 已从 soul-space 的 monorepo workflow 适配到独立仓库，
+# 请在合并前检查一遍 working-directory / 产物路径是否仍然正确。
+name: soul-clip
+
+on:
+  push:
+      pull_request:
+      workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust library tests
+        run: cargo test --locked --manifest-path windows/Cargo.toml --lib --no-default-features
+      - name: MCP helper tests
+        run: cargo test --locked --manifest-path mcp/Cargo.toml
+      - name: Build Windows release
+        run: cargo build --release --locked --manifest-path windows/Cargo.toml --features gui
+      - name: Build MCP helper
+        run: cargo build --release --locked --manifest-path mcp/Cargo.toml
+      - name: Development MCP bridge
+        run: node mcp/dev-bridge.mjs --list
+      - name: Acceptance
+        run: node accept.mjs
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Swift package tests
+        run: swift test --package-path macos
+      - name: Build SoulClip.app
+        run: bash macos/scripts/build-app.sh
+      - name: Development MCP bridge
+        run: node mcp/dev-bridge.mjs --list
+      - name: Acceptance
+        run: node accept.mjs

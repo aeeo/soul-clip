@@ -1,0 +1,67 @@
+[package]
+name = "soul-clip-windows"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+# tauri 2.x 的当前版本需要 Rust 1.92；Windows 侧由 Tauri 2 + Rust 实现。
+rust-version = "1.92"
+description = "soul 粘贴板的 Windows 实现：Tauri 2 面板、Rust 核心、CLI 与 MCP helper 共用的剪贴板历史"
+publish = false
+
+[lib]
+name = "soul_clip_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "soul-clip-cli"
+path = "src/bin/soul-clip-cli.rs"
+
+[[bin]]
+name = "soul-clip"
+path = "src/bin/soul-clip.rs"
+required-features = ["gui"]
+
+[features]
+default = []
+gui = ["dep:tauri", "dep:tauri-plugin-global-shortcut"]
+
+[build-dependencies]
+serde_json = "1"
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+time = { version = "0.3", features = ["formatting"] }
+base64 = "0.22"
+fs2 = "0.4"
+image = { version = "0.25", default-features = false, features = ["png"] }
+url = "2"
+tauri = { version = "2", features = ["tray-icon"], optional = true }
+tauri-plugin-global-shortcut = { version = "2.4.1", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+clipboard-rs = "0.3.6"
+winreg = "0.55"
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_System_Com",
+  "Win32_System_DataExchange",
+  "Win32_System_Threading",
+  "Win32_System_SystemInformation",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+# 与 MCP helper 保持一致；适配程序与桌面前端不承载未落盘的用户数据。
+panic = "abort"

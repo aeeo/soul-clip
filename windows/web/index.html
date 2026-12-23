@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>soul 粘贴板</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true" focusable="false">
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7" />
+        <path d="m16 16 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24">
+        <path d="M9 6.5v11M15 6.5v11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-play" viewBox="0 0 24 24">
+        <path d="m9 6.8 8 5.2-8 5.2V6.8Z" fill="currentColor" />
+      </symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24">
+        <path
+          d="M12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2Zm7.1 3.6c0 .5 0 1-.1 1.4l2 1.5-1.9 3.3-2.4-1a7.5 7.5 0 0 1-2.4 1.4l-.4 2.6h-3.8l-.4-2.6a7.5 7.5 0 0 1-2.4-1.4l-2.4 1-1.9-3.3 2-1.5A8.8 8.8 0 0 1 4.9 12c0-.5 0-1 .1-1.4l-2-1.5 1.9-3.3 2.4 1a7.5 7.5 0 0 1 2.4-1.4l.4-2.6h3.8l.4 2.6a7.5 7.5 0 0 1 2.4 1.4l2.4-1 1.9 3.3-2 1.5c.1.4.1.9.1 1.4Z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="m7 7 10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24">
+        <path
+          d="m9 4.5 6 0-.6 4.2 2.8 2.4v1.4H6.8v-1.4l2.8-2.4L9 4.5Zm3 8v7"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.55"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24">
+        <path
+          d="M5.5 7.5h13M10 7.5V5.8h4v1.7m-6.8 0 .7 11h6.2l.7-11M10 11v4.3M14 11v4.3"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.55"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24">
+        <rect x="6.3" y="10.5" width="11.4" height="8.8" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" />
+        <path d="M8.9 10.5V8.4a3.1 3.1 0 0 1 6.2 0v2.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        <circle cx="12" cy="14.7" r="1.1" fill="currentColor" />
+        <path d="M12 15.7v1.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-clipboard" viewBox="0 0 24 24">
+        <rect x="6.2" y="4.8" width="11.6" height="14.7" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6" />
+        <path d="M9.2 4.8V4.5c0-.9.7-1.6 1.6-1.6h2.4c.9 0 1.6.7 1.6 1.6v.3" fill="none" stroke="currentColor" stroke-width="1.6" />
+        <path d="M9.5 10.3h5M9.5 13.1h3.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-flame" viewBox="0 0 24 24">
+        <path
+          d="M13.4 2.9c.2 3.3-2.4 4.3-2.4 7.1 0 1 .7 1.7 1.5 1.7 1.7 0 2.1-2.3 2.1-4.1 2.8 2.2 4.2 4.7 4.2 7.5 0 3.9-2.9 6.9-6.8 6.9s-6.9-2.8-6.9-6.7c0-3.4 2.1-5.4 4.7-8.4 1.2-1.4 2.3-2.8 3.6-4Z"
+          fill="currentColor"
+        />
+        <path d="M12 13.7c1.3 1.3 2 2.2 2 3.6a2.1 2.1 0 0 1-4.2 0c0-1.2.9-2.2 2.2-3.6Z" fill="rgba(255,255,255,.62)" />
+      </symbol>
+      <symbol id="i-text" viewBox="0 0 24 24">
+        <path d="M6 7.5h12M6 11.5h9M6 15.5h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-back" viewBox="0 0 24 24">
+        <path d="m14.5 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="i-info" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.6" />
+        <path d="M12 10.8v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        <circle cx="12" cy="8.1" r="1" fill="currentColor" />
+      </symbol>
+    </svg>
+
+    <div class="window">
+      <section class="panel" id="panel" data-theme="light" aria-label="soul 粘贴板">
+        <header class="panel-head" data-tauri-drag-region>
+          <div class="brand">
+            <mark class="brand-mark" aria-hidden="true">
+              <svg width="19" height="19"><use href="#i-flame"></use></svg>
+            </mark>
+            <div class="brand-copy">
+              <h1 class="brand-name">soul 粘贴板</h1>
+              <span class="recording-state" id="recordingState">正在记录</span>
+            </div>
+          </div>
+          <div class="head-actions">
+            <button class="icon-button" type="button" id="pauseButton" data-action="pause" aria-label="暂停记录" title="暂停记录">
+              <svg id="pauseIcon"><use href="#i-pause"></use></svg>
+            </button>
+            <button class="icon-button" type="button" id="settingsButton" data-action="settings" aria-label="设置" title="设置">
+              <svg><use href="#i-gear"></use></svg>
+            </button>
+            <button class="icon-button" type="button" id="hideButton" data-action="hide" aria-label="隐藏面板" title="隐藏面板">
+              <svg><use href="#i-close"></use></svg>
+            </button>
+          </div>
+        </header>
+
+        <label class="search-row" for="searchInput">
+          <svg aria-hidden="true"><use href="#i-search"></use></svg>
+          <input
+            id="searchInput"
+            type="search"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="搜索内容、来源应用…"
+            aria-label="搜索历史"
+          />
+          <button class="clear-search" id="clearSearch" type="button" aria-label="清空搜索" hidden>
+            <svg width="13" height="13"><use href="#i-close"></use></svg>
+          </button>
+          <kbd id="hotkeyBadge">Ctrl+Shift+V</kbd>
+        </label>
+
+        <div class="filter-row" role="group" aria-label="按类型筛选">
+          <button class="filter" type="button" data-filter="all" aria-pressed="true">
+            全部 <span class="count" data-count="all">0</span>
+          </button>
+          <button class="filter" type="button" data-filter="text" aria-pressed="false">
+            文本 <span class="count" data-count="text">0</span>
+          </button>
+          <button class="filter" type="button" data-filter="rich" aria-pressed="false">
+            富文本 <span class="count" data-count="rich">0</span>
+          </button>
+          <button class="filter" type="button" data-filter="image" aria-pressed="false">
+            图片 <span class="count" data-count="image">0</span>
+          </button>
+          <button class="filter" type="button" data-filter="file" aria-pressed="false">
+            文件 <span class="count" data-count="file">0</span>
+          </button>
+        </div>
+
+        <div class="banner info" id="pauseBanner" hidden>
+          <svg aria-hidden="true"><use href="#i-pause"></use></svg>
+          <p id="pauseText">已暂停记录</p>
+          <button type="button" data-action="resume">恢复</button>
+        </div>
+
+        <div class="banner error" id="hotkeyBanner" hidden>
+          <svg aria-hidden="true"><use href="#i-info"></use></svg>
+          <p id="hotkeyBannerText">全局快捷键未注册</p>
+          <button type="button" data-action="settings">换一个组合</button>
+        </div>
+
+        <div class="banner action" id="permissionBanner" hidden>
+          <svg aria-hidden="true"><use href="#i-info"></use></svg>
+          <p>需要辅助功能权限才能自动粘贴；没有权限时只复制到剪贴板。</p>
+          <button type="button" data-action="settings">设置</button>
+        </div>
+
+        <div class="panel-body">
+          <div class="history" id="history" tabindex="-1"></div>
+
+          <div class="empty-state" id="emptyState" hidden>
+            <div class="empty-icon" aria-hidden="true">
+              <svg><use href="#i-clipboard"></use></svg>
+            </div>
+            <h3>还没有记录</h3>
+            <p>复制点什么试试。文本、富文本、图片和文件都会自动出现在这里。</p>
+          </div>
+
+          <div class="empty-state" id="noResultsState" hidden>
+            <div class="empty-icon" aria-hidden="true">
+              <svg><use href="#i-search"></use></svg>
+            </div>
+            <h3>没有匹配的记录</h3>
+            <p>换个关键词，或切到「全部」看看。搜索会同时匹配内容与来源应用。</p>
+            <button class="secondary-link" type="button" data-action="reset-search">清空搜索</button>
+          </div>
+
+          <div class="secure-state" id="secureState">
+            <div class="secure-icon" aria-hidden="true">
+              <svg><use href="#i-lock"></use></svg>
+            </div>
+            <h3>安全输入中，已暂停</h3>
+            <p>历史内容已隐藏，也不会读取剪贴板。退出安全输入后会自动恢复。</p>
+          </div>
+        </div>
+
+        <footer class="footer">
+          <div class="hints">
+            <span class="hint"><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+            <span class="hint"><kbd>Enter</kbd> 粘贴</span>
+            <span class="hint"><kbd>Ctrl</kbd><kbd>Enter</kbd> 纯文本</span>
+            <span class="hint"><kbd>Ctrl</kbd><kbd>P</kbd> 固定</span>
+            <span class="hint"><kbd>Del</kbd> 删除</span>
+            <span class="hint"><kbd>Esc</kbd> 关闭</span>
+          </div>
+          <span class="mcp-note">MCP</span>
+        </footer>
+
+        <section class="settings" id="settings" data-open="false" aria-label="设置">
+          <header class="settings-head">
+            <button class="back-button" type="button" data-action="back">
+              <svg aria-hidden="true"><use href="#i-back"></use></svg>
+              设置
+            </button>
+            <span class="sheet-label">soul 粘贴板</span>
+          </header>
+          <div class="settings-body">
+            <section class="setting-section">
+              <h2 class="setting-title">打开面板</h2>
+              <div class="setting-card">
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <span class="setting-name">全局快捷键</span>
+                    <span class="setting-desc" id="hotkeyDesc">在任意应用里呼出粘贴板</span>
+                  </div>
+                  <select id="hotkeySelect" aria-label="全局快捷键">
+                    <option value="ctrl+shift+v">Ctrl + Shift + V</option>
+                    <option value="ctrl+alt+v">Ctrl + Alt + V</option>
+                    <option value="ctrl+shift+space">Ctrl + Shift + Space</option>
+                  </select>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <span class="setting-name">自动粘贴</span>
+                    <span class="setting-desc">Windows 使用系统键盘合成；若目标窗口以管理员身份运行，可能降级为仅复制。</span>
+                  </div>
+                  <span class="status-line" id="pasteStatus">系统输入</span>
+                </div>
+                <div class="setting-row" id="hotkeyErrorRow" hidden>
+                  <div class="setting-copy">
+                    <span class="setting-desc" id="hotkeyErrorText">快捷键不可用</span>
+                  </div>
+                  <span class="status-line danger">未注册</span>
+                </div>
+              </div>
+            </section>
+
+            <section class="setting-section">
+              <h2 class="setting-title">隐私</h2>
+              <div class="setting-card">
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <span class="setting-name">安全输入时隐藏历史</span>
+                    <span class="setting-desc">密码输入期间不读取、不显示任何记录；始终开启。</span>
+                  </div>
+                  <span class="status-line">已开启</span>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <span class="setting-name">不记录这些应用</span>
+                    <span class="setting-desc">密码管理器还会通过系统剪贴板标记主动排除，不只依赖名单。</span>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="chips" id="excludedChips"></div>
+                </div>
+                <form class="inline-form" id="excludeForm">
+                  <input id="excludeInput" type="text" maxlength="80" autocomplete="off" placeholder="应用名或进程名，例如 KeePassXC" aria-label="添加排除应用" />
+                  <button class="small-button" type="submit">添加</button>
+                </form>
+              </div>
+            </section>
+
+            <section class="setting-section">
+              <h2 class="setting-title">记录</h2>
+              <div class="setting-card">
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <span class="setting-name">暂停记录</span>
+                    <span class="setting-desc">暂停期间不读取剪贴板，也不会新增记录。</span>
+                  </div>
+                  <div class="chips">
+                    <button class="small-button ghost" type="button" data-action="pause-15">15 分钟</button>
+                    <button class="small-button ghost" type="button" data-action="pause-60">1 小时</button>
+                    <button class="small-button ghost" type="button" data-action="pause-restart">直到重启</button>
+                  </div>
+                </div>
+                <div class="setting-row" id="resumeRow" hidden>
+                  <div class="setting-copy">
+                    <span class="setting-name">当前已暂停</span>
+                    <span class="setting-desc" id="resumeDesc"></span>
+                  </div>
+                  <button class="small-button" type="button" data-action="resume">恢复记录</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="setting-section">
+              <h2 class="setting-title">存储</h2>
+              <div class="setting-card">
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <span class="setting-name">保留上限</span>
+                    <span class="setting-desc">超出后从最旧的非固定项开始清理；固定项不受影响。</span>
+                  </div>
+                  <span class="setting-value" id="capacityValue">500 条 · 200 MB</span>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <span class="setting-name">本机用量</span>
+                    <span class="setting-desc" id="usageDesc">数据库与图片文件</span>
+                    <div class="storage-bar" id="usageBar" aria-hidden="true"></div>
+                  </div>
+                  <span class="setting-value" id="usageValue">—</span>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <span class="setting-name">数据目录</span>
+                    <span class="setting-desc" id="dataDir" style="font-family: var(--font-mono); font-size: 10px"></span>
+                  </div>
+                  <span class="status-line">仅本机</span>
+                </div>
+              </div>
+              <div class="danger-row">
+                <span class="setting-desc">固定项会保留，其余记录和图片文件会被删除。</span>
+                <button class="small-button danger" type="button" id="clearUnpinned">清空未固定…</button>
+              </div>
+            </section>
+
+            <section class="setting-section">
+              <div class="about-line">
+                <span id="versionLabel">soul 粘贴板 0.1.0</span>
+                <span>不联网 · 不上传 · 无遥测</span>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <div class="modal-backdrop" id="confirmModal" hidden>
+          <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+            <h3 id="confirmTitle">清空未固定记录？</h3>
+            <p>这只会删除未固定的条目和它们的图片文件；固定项会保留。此操作不能撤销。</p>
+            <div class="modal-actions">
+              <button class="small-button ghost" type="button" data-action="confirm-cancel">取消</button>
+              <button class="small-button danger" type="button" data-action="confirm-clear">清空未固定</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="app.js"></script>
+  </body>
+</html>

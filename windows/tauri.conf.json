@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SoulClip",
+  "version": "0.1.0",
+  "identifier": "space.soul.soul-clip",
+  "build": {
+    "frontendDist": "web"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "targets": [],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "shortDescription": "soul 粘贴板：可搜索、可固定、可被 agent 读写的本机剪贴板历史",
+    "longDescription": "soul 粘贴板记录本机复制过的文本、富文本、图片与文件，提供全局快捷键、搜索、固定、粘贴、暂停与隐私排除，并内置 stdio MCP。"
+  }
+}
