@@ -223,7 +223,7 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     HStack {
-                        Text("本机占用")
+                        Text("内容占用")
                             .font(.system(size: 12.5, weight: .medium))
                         Spacer()
                         Text(formatBytes(status.usageBytes))

@@ -238,8 +238,8 @@ impl Store {
         let current: i64 = conn
             .query_row("SELECT COALESCE(MAX(version), 0) FROM migrations", [], |row| row.get(0))
             .map_err(|error| format!("读取迁移版本失败：{error}"))?;
-        if current > 1 {
-            return Err(format!("数据库版本 {current} 高于本程序支持的 1；未修改"));
+        if current > 2 {
+            return Err(format!("数据库版本 {current} 高于本程序支持的 2；未修改"));
         }
         if current < 1 {
             let now = now_secs();
@@ -266,6 +266,25 @@ impl Store {
                 .map_err(|error| format!("写入默认设置失败：{error}"))?;
             }
             tx.commit().map_err(|error| format!("提交迁移失败：{error}"))?;
+        }
+        if current < 2 {
+            // 排序序号：同一秒内 A → B → 再复制 A 时，只有单调递增的 touch_seq
+            // 才能保证去重后的 A 一定排到最前（updated_at 只有秒级，id 又不变）。
+            let tx = conn
+                .unchecked_transaction()
+                .map_err(|error| format!("开始排序迁移事务失败：{error}"))?;
+            tx.execute_batch(
+                "ALTER TABLE items ADD COLUMN touch_seq INTEGER NOT NULL DEFAULT 0;
+                 CREATE INDEX IF NOT EXISTS idx_items_touch
+                   ON items(pinned DESC, touch_seq DESC);",
+            )
+            .map_err(|error| format!("添加排序序号失败：{error}"))?;
+            tx.execute(
+                "INSERT INTO migrations(version, applied_at) VALUES (2, ?1)",
+                params![now_secs()],
+            )
+            .map_err(|error| format!("写入排序迁移版本失败：{error}"))?;
+            tx.commit().map_err(|error| format!("提交排序迁移失败：{error}"))?;
         }
         Ok(())
     }
@@ -308,9 +327,8 @@ impl Store {
         }
     }
 
-    fn insert_tx(&self, conn: &Connection, item: NewItem) -> Result<ItemRow, String> {
+    fn insert_tx(&self, conn: &Connection, item: NewItem, now: i64) -> Result<ItemRow, String> {
         let (blob_path, thumb_path) = self.write_image_files(&item)?;
-        let now = now_secs();
         let (text, plain_text) = if item.kind == "file" {
             (Some(inspect_files(item.files.as_deref().unwrap_or(&[])).files_json), item.plain_text.clone())
         } else {
@@ -327,8 +345,11 @@ impl Store {
             "INSERT INTO items (
                kind, text, plain_text, preview, hash, blob_path, thumb_path,
                source_bundle, source_name, source_icon, meta, pinned, truncated,
-               byte_size, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?13, ?14, ?14)
+               byte_size, created_at, updated_at, touch_seq
+             ) VALUES (
+               ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?13, ?14, ?14,
+               (SELECT COALESCE(MAX(touch_seq), 0) + 1 FROM items)
+             )
              ON CONFLICT(hash) DO UPDATE SET
                kind = excluded.kind,
                text = excluded.text,
@@ -342,7 +363,8 @@ impl Store {
                meta = excluded.meta,
                truncated = excluded.truncated,
                byte_size = excluded.byte_size,
-               updated_at = excluded.updated_at",
+               updated_at = excluded.updated_at,
+               touch_seq = excluded.touch_seq",
             params![
                 item.kind,
                 text,
@@ -374,8 +396,12 @@ impl Store {
 
     /// 写入一条记录；重复 hash 会更新时间并保持固定状态。
     pub fn insert(&self, item: NewItem) -> Result<ItemRow, String> {
+        self.insert_at(item, now_secs())
+    }
+
+    fn insert_at(&self, item: NewItem, now: i64) -> Result<ItemRow, String> {
         let conn = self.connect()?;
-        let row = self.insert_tx(&conn, item)?;
+        let row = self.insert_tx(&conn, item, now)?;
         self.prune(&conn)?;
         Ok(row)
     }
@@ -454,7 +480,7 @@ impl Store {
         let safe_offset = offset.min(i64::MAX as usize) as i64;
         let sql = format!(
             "SELECT {SELECT_COLUMNS} FROM items{where_clause}
-             ORDER BY pinned DESC, updated_at DESC, id DESC LIMIT ? OFFSET ?"
+             ORDER BY pinned DESC, touch_seq DESC, updated_at DESC, id DESC LIMIT ? OFFSET ?"
         );
         let mut stmt = conn
             .prepare(&sql)
@@ -552,12 +578,39 @@ impl Store {
         Ok(count.max(0) as usize)
     }
 
-    pub fn usage_bytes(&self) -> u64 {
-        file_size(&self.db_path())
-            + file_size(&PathBuf::from(format!("{}-wal", self.db_path().display())))
-            + file_size(&PathBuf::from(format!("{}-shm", self.db_path().display())))
+    /// 容量只统计“活数据”：行内实际保存的字节，加上仍被引用的图片与缩略图。
+    ///
+    /// 不能把 SQLite 主库 / WAL / SHM 的文件大小算进容量：DELETE 不会立刻把页还给
+    /// 文件系统（默认 auto_vacuum=0，VACUUM 不能在事务里跑，WAL 下还要 checkpoint），
+    /// 若按文件大小淘汰，删完指标不降，循环会把所有非固定项删光，新条目也会立刻被删。
+    fn stored_content_bytes(conn: &Connection) -> Result<u64, String> {
+        conn.query_row(
+            "SELECT COALESCE(SUM(
+               LENGTH(CAST(COALESCE(text, '') AS BLOB)) +
+               LENGTH(CAST(COALESCE(plain_text, '') AS BLOB)) +
+               LENGTH(CAST(COALESCE(preview, '') AS BLOB)) +
+               LENGTH(CAST(COALESCE(source_bundle, '') AS BLOB)) +
+               LENGTH(CAST(COALESCE(source_name, '') AS BLOB)) +
+               LENGTH(CAST(COALESCE(source_icon, '') AS BLOB)) +
+               LENGTH(CAST(COALESCE(meta, '') AS BLOB))
+             ), 0) FROM items",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .map(|value| value.max(0) as u64)
+        .map_err(|error| format!("统计内容占用失败：{error}"))
+    }
+
+    fn usage_bytes_with(&self, conn: &Connection) -> Result<u64, String> {
+        Ok(Self::stored_content_bytes(conn)?
             + dir_size(&self.images_dir())
-            + dir_size(&self.thumbs_dir())
+            + dir_size(&self.thumbs_dir()))
+    }
+
+    pub fn usage_bytes(&self) -> u64 {
+        self.connect()
+            .and_then(|conn| self.usage_bytes_with(&conn))
+            .unwrap_or(0)
     }
 
     pub fn stats(&self) -> Result<StoreStats, String> {
@@ -577,14 +630,15 @@ impl Store {
                 .query_row("SELECT COUNT(*) FROM items", [], |row| row.get(0))
                 .map_err(|error| format!("容量统计失败：{error}"))?;
             let over_count = count > cap_items;
-            let over_bytes = self.usage_bytes() > cap_bytes as u64;
+            let over_bytes = self.usage_bytes_with(conn)? > cap_bytes as u64;
             if !over_count && !over_bytes {
                 break;
             }
             let candidate: Option<ItemRow> = conn
                 .query_row(
                     &format!(
-                        "SELECT {SELECT_COLUMNS} FROM items WHERE pinned = 0 ORDER BY updated_at ASC, id ASC LIMIT 1"
+                        "SELECT {SELECT_COLUMNS} FROM items WHERE pinned = 0
+                         ORDER BY touch_seq ASC, updated_at ASC, id ASC LIMIT 1"
                     ),
                     [],
                     row_from_row,
@@ -673,12 +727,14 @@ impl Store {
 
     pub fn excluded_apps(&self) -> Result<Vec<String>, String> {
         let conn = self.connect()?;
-        let raw = self.setting(&conn, "excluded_apps").unwrap_or_else(|| "[]".to_string());
-        let parsed: Vec<String> = serde_json::from_str(&raw).unwrap_or_default();
-        if parsed.is_empty() {
-            Ok(default_excluded_apps())
-        } else {
-            Ok(parsed)
+        // 只有“没有这个设置”才回退默认名单；显式保存的空数组必须原样返回，
+        // 否则用户永远无法清空排除名单。
+        let Some(raw) = self.setting(&conn, "excluded_apps") else {
+            return Ok(default_excluded_apps());
+        };
+        match serde_json::from_str::<Vec<String>>(&raw) {
+            Ok(parsed) => Ok(parsed),
+            Err(_) => Ok(default_excluded_apps()),
         }
     }
 
@@ -903,14 +959,13 @@ impl Store {
         let conn = self.connect()?;
         let count = self.count()?;
         let pause = self.pause_info()?;
-        let usage = self.usage_bytes();
+        let usage = self.usage_bytes_with(&conn)?;
         let cap_items = self.capacity_items(&conn)?;
         let cap_bytes = self.capacity_bytes(&conn)?;
         let hotkey = self
             .setting(&conn, "hotkey")
             .unwrap_or_else(|| DEFAULT_HOTKEY_WINDOWS.to_string());
-        let excluded_raw = self.setting(&conn, "excluded_apps").unwrap_or_else(|| "[]".to_string());
-        let excluded: Vec<String> = serde_json::from_str(&excluded_raw).unwrap_or_else(|_| default_excluded_apps());
+        let excluded = self.excluded_apps()?;
         Ok(StatusReport {
             version: REPORT_VERSION,
             app: "soul 粘贴板".to_string(),
@@ -1069,6 +1124,20 @@ mod tests {
     }
 
     #[test]
+    fn dedupe_moves_to_front_within_same_second() {
+        let (store, dir) = temp_store("same-second");
+        let a = store.insert_at(text_item("A"), 1_700_000_000).unwrap();
+        store.insert_at(text_item("B"), 1_700_000_000).unwrap();
+        let again = store.insert_at(text_item("A"), 1_700_000_000).unwrap();
+        assert_eq!(again.id, a.id);
+        let (rows, total) = store.list(None, None, 50, 0).unwrap();
+        assert_eq!(total, 2);
+        assert_eq!(rows[0].preview, "A");
+        assert_eq!(rows[1].preview, "B");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn clear_keeps_pinned() {
         let (store, dir) = temp_store("clear");
         let a = store.insert(text_item("a")).unwrap();
@@ -1109,6 +1178,34 @@ mod tests {
         assert!(store.get(pinned.id).unwrap().is_some());
         assert!(store.get(cache.id).unwrap().is_some());
         assert!(store.list(Some("one"), None, 50, 0).unwrap().0.is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn byte_capacity_evicts_one_item_and_keeps_newest() {
+        let (store, dir) = temp_store("capacity-bytes");
+        store.set_capacity(Some(500), Some(4096)).unwrap();
+        let a = store.insert(text_item(&"a".repeat(1200))).unwrap();
+        let b = store.insert(text_item(&"b".repeat(1200))).unwrap();
+        assert_eq!(store.count().unwrap(), 1);
+        assert!(store.get(a.id).unwrap().is_none());
+        assert!(store.get(b.id).unwrap().is_some());
+        let c = store.insert(text_item(&"c".repeat(1200))).unwrap();
+        assert_eq!(store.count().unwrap(), 1);
+        assert!(store.get(c.id).unwrap().is_some());
+        let (rows, _) = store.list(None, None, 50, 0).unwrap();
+        assert_eq!(rows[0].id, c.id);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn explicit_empty_excluded_apps_stays_empty() {
+        let (store, dir) = temp_store("excluded-empty");
+        assert!(!store.excluded_apps().unwrap().is_empty());
+        let saved = store.set_excluded_apps(&[]).unwrap();
+        assert!(saved.is_empty());
+        assert!(store.excluded_apps().unwrap().is_empty());
+        assert!(store.status(false, false, false).unwrap().excluded_apps.is_empty());
         let _ = fs::remove_dir_all(dir);
     }
 

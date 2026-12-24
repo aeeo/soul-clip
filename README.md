@@ -2,7 +2,7 @@
 
 > 把本机复制的文本、富文本、图片和文件，变成可搜索、可固定、可被 agent 读写的一段本地历史。
 
-**状态：v1 P0 实现中。** Windows 侧已在本机编译；macOS 侧交给仓库 CI 的 macOS runner 编译与单测，界面和权限行为仍需真机验收。范围与验收见 [需求文档](../docs/requirements/soul-clip.md)，交互原型见 [完整界面草稿 v1.html](<完整界面草稿 v1.html>)，格式与边界见 [project.json](project.json)。
+**状态：v1 P0 实现中。** Windows 侧已在本机编译；macOS 侧需在 macOS 14+ 机器或仓库 GitHub Actions 的 macOS runner 上编译与单测，界面和权限行为仍需真机验收。交互原型见 [完整界面草稿 v1.html](<完整界面草稿 v1.html>)。
 
 ## 为什么
 
@@ -71,7 +71,7 @@ soul-clip-cli clear --yes --json
 
 原生入口是 `soul-clip-mcp`（随 `.app` / Windows 构建产物分发），开发时可用 `node mcp/dev-bridge.mjs` 转发到 Rust helper。它只讲 stdio，不监听端口。工具：`soulclip_status`、`soulclip_list`、`soulclip_search`、`soulclip_get`、`soulclip_put`、`soulclip_pin`、`soulclip_delete`、`soulclip_clear`、`soulclip_pause`、`soulclip_resume`、`soulclip_open`。
 
-`project.json` 暂不登记 `entrypoints.mcpServer`，因此这 11 个工具不会自动进入根工作台的 MCP 聚合；这与 `soul-thermal` 的处理一致——根 contracts job 在干净 Ubuntu 上不构建原生 helper，登记会让既有检查因 `mcp/dev-bridge.mjs` 找不到二进制而失败。客户端直接配置上面的原生入口即可；项目自己的 CI 仍会构建并验证 dev-bridge。
+原生 helper 随 `.app` / Windows 构建产物分发，客户端直接配置上面的原生入口即可；`node mcp/dev-bridge.mjs --list` 需先构建原生 helper。
 
 客户端配置示例（JSON）：
 
@@ -92,7 +92,7 @@ Windows 换成 `C:\path\to\soul-clip-mcp.exe`。MCP helper 找不到 CLI 时可�
 - macOS：`~/Library/Application Support/soul-clip/`；Windows：`%LOCALAPPDATA%\soul-clip\`。目录权限 0700，数据库与图片文件 0600（Windows 继承当前用户目录权限）。
 - SQLite 保存条目、设置与打开请求；图片原图在 `images/`，缩略图在 `thumbs/`。
 - 单条文本超过 1 MiB 会截断并标记；内容 hash 用于去重。文件按路径、大小与 mtime 生成 hash，不读取文件内容。
-- 默认保留 500 条 / 200 MiB，超出从最旧非固定项开始淘汰，同时删图片文件。
+- 默认保留 500 条 / 200 MiB；字节数按条目实际保存的内容与图片、缩略图文件统计（不含 SQLite 空闲页与 WAL），超出从最旧非固定项开始淘汰，同时删图片文件。
 - 不联网、不监听端口、不写遥测。界面与 CLI 不把密码管理器内容照抄到日志；`pause` 期间不读取剪贴板。
 
 ## 权限与平台差异
@@ -106,7 +106,7 @@ Windows 换成 `C:\path\to\soul-clip-mcp.exe`。MCP helper 找不到 CLI 时可�
 ## 已知限制
 
 - Windows 未签名、无安装器和自动更新；macOS 本机构建使用 ad-hoc 签名（需要分发时另加 Developer ID 与公证）。
-- macOS 不能在 Windows 上验证 Swift 编译；必须看 GitHub Actions 的 macOS 运行结果。
+- macOS 不能在 Windows 上验证 Swift 编译；在有 Xcode CLT 的 macOS 14+ 机器上跑 `swift test --package-path macos` 与 `bash macos/scripts/build-app.sh`。
 - 系统睡眠唤醒后只按 `changeCount` 补一次，不重放睡眠期间的复制。
 - 这里不实现 P1：队列粘贴、OCR、分栏预览、可改编纯文本快捷键。
 
@@ -116,4 +116,4 @@ Windows 换成 `C:\path\to\soul-clip-mcp.exe`。MCP helper 找不到 CLI 时可�
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。
+[AGPL-3.0-only](LICENSE)。

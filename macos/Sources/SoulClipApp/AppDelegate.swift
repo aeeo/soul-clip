@@ -563,7 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else if argument.lowercased().hasPrefix("soulclip:"),
                       let url = URL(string: argument) {
                 show = true
-                if let value = query(from: url) {
+                if let value = self.query(from: url) {
                     query = value
                 }
             }

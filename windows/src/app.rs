@@ -36,6 +36,7 @@ struct AppState {
     store: Store,
     _gui_lock: Mutex<Option<GuiLock>>,
     previous_window: AtomicI64,
+    last_external_window: AtomicI64,
     ignore_sequence: AtomicU32,
     hotkey: Mutex<String>,
     hotkey_registered: AtomicBool,
@@ -324,15 +325,33 @@ fn ui_set_hotkey(app: AppHandle, state: State<'_, AppState>, args: HotkeyArgs) -
     }
 }
 
+fn paste_failed(handle: &AppHandle, message: &str, error: Option<String>) {
+    if let Some(error) = error {
+        if let Some(state) = handle.try_state::<AppState>() {
+            *state.last_paste_error.lock().unwrap() = Some(error);
+        }
+    }
+    let show_handle = handle.clone();
+    let _ = handle.run_on_main_thread(move || {
+        show_panel(&show_handle, focus_default());
+    });
+    let _ = handle.emit("paste-failed", message);
+}
+
 #[tauri::command]
 fn ui_paste(app: AppHandle, state: State<'_, AppState>, args: PasteArgs) -> Result<(), String> {
     let row = state
         .store
         .get(args.id)?
         .ok_or_else(|| format!("条目 {} 不存在", args.id))?;
-    win::write_item(&row, args.plain, state.store.dir())?;
-    let sequence = win::clipboard_sequence();
-    state.ignore_sequence.store(sequence, Ordering::SeqCst);
+    {
+        // 写入与登记忽略序号必须在同一把轮询锁内，否则轮询线程可能抓到
+        // “已写入剪贴板、尚未记录 ignore_sequence”的中间状态。
+        let _capture = win::lock_clipboard_capture();
+        win::write_item(&row, args.plain, state.store.dir())?;
+        let sequence = win::clipboard_sequence();
+        state.ignore_sequence.store(sequence, Ordering::SeqCst);
+    }
     let previous = state.previous_window.load(Ordering::SeqCst);
     if previous == 0 {
         let _ = app.emit(
@@ -356,29 +375,30 @@ fn ui_paste(app: AppHandle, state: State<'_, AppState>, args: PasteArgs) -> Resu
                 .unwrap_or(0)
         };
         if target == 0 {
-            let show_handle = handle.clone();
-            let _ = handle.run_on_main_thread(move || {
-                show_panel(&show_handle, focus_default());
-            });
-            let _ = handle.emit(
-                "paste-failed",
+            paste_failed(
+                &handle,
                 "找不到可粘贴的前台窗口；内容已复制到剪贴板，请手动按 Ctrl+V",
+                None,
             );
             return;
         }
         std::thread::sleep(Duration::from_millis(70));
+        // 这 70ms 内焦点可能已经变了；发 Ctrl+V 前必须复核目标仍是前台的外部窗口，
+        // 否则会把内容粘到别的 app。失败时保留写回的剪贴板并提示手动粘贴。
+        if !win::is_foreground_external(target as isize) {
+            paste_failed(
+                &handle,
+                "目标窗口已不在前台，已取消自动粘贴；内容已复制到剪贴板，请手动按 Ctrl+V",
+                Some("目标窗口已不在前台".to_string()),
+            );
+            return;
+        }
         if let Err(error) = win::simulate_paste() {
             eprintln!("[soul-clip] {error}");
-            if let Some(state) = handle.try_state::<AppState>() {
-                *state.last_paste_error.lock().unwrap() = Some(error);
-            }
-            let show_handle = handle.clone();
-            let _ = handle.run_on_main_thread(move || {
-                show_panel(&show_handle, focus_default());
-            });
-            let _ = handle.emit(
-                "paste-failed",
+            paste_failed(
+                &handle,
                 "自动粘贴失败；内容已经复制到剪贴板，请手动按 Ctrl+V",
+                Some(error),
             );
         }
     });
@@ -439,9 +459,17 @@ fn show_panel(handle: &AppHandle, focus: FocusRequest) {
     };
     let visible = window.is_visible().unwrap_or(false);
     if !visible {
-        state
-            .previous_window
-            .store(win::foreground_window().unwrap_or(0) as i64, Ordering::SeqCst);
+        // 不能用本进程自己的面板窗口当“打开前的窗口”，否则自动粘贴会发给自己。
+        // 前台是本进程窗口时沿用最近一次外部窗口（与 macOS 的 lastExternalApp 一致）。
+        let previous = match win::foreground_window_if_external() {
+            Some(hwnd) => {
+                let hwnd = hwnd as i64;
+                state.last_external_window.store(hwnd, Ordering::SeqCst);
+                hwnd
+            }
+            None => state.last_external_window.load(Ordering::SeqCst),
+        };
+        state.previous_window.store(previous, Ordering::SeqCst);
     }
     *state.pending_focus.lock().unwrap() = Some(focus);
     position_panel(handle, &window);
@@ -616,40 +644,50 @@ fn spawn_monitor(handle: AppHandle) {
                 Err(error) => eprintln!("[soul-clip] 读取打开请求失败：{error}"),
             }
 
-            let sequence = win::clipboard_sequence();
-            if sequence == last_sequence {
-                continue;
-            }
-            last_sequence = sequence;
-            if state.ignore_sequence.load(Ordering::SeqCst) == sequence {
-                continue;
-            }
-            if win::secure_input_active() {
-                continue;
-            }
-            match state.store.pause_info() {
-                Ok(info) if info.paused => continue,
-                Err(error) => {
-                    eprintln!("[soul-clip] 读取暂停状态失败：{error}");
+            // 与 ui_paste 的“写入剪贴板 + 登记 ignore_sequence”共用同一把锁：
+            // 轮询不会在登记完成前读到我们自己写回的富文本降级条目。
+            let captured = {
+                let _capture = win::lock_clipboard_capture();
+                let sequence = win::clipboard_sequence();
+                if sequence == last_sequence {
                     continue;
                 }
-                Ok(_) => {}
-            }
-            let source = win::foreground_app();
-            let excluded = state.store.excluded_apps().unwrap_or_default();
-            if is_app_excluded(&source, &excluded) {
-                continue;
-            }
-            match win::read_clipboard() {
-                Ok(Some(item)) => match state.store.insert(item) {
+                last_sequence = sequence;
+                if state.ignore_sequence.load(Ordering::SeqCst) == sequence {
+                    continue;
+                }
+                if win::secure_input_active() {
+                    continue;
+                }
+                match state.store.pause_info() {
+                    Ok(info) if info.paused => continue,
+                    Err(error) => {
+                        eprintln!("[soul-clip] 读取暂停状态失败：{error}");
+                        continue;
+                    }
+                    Ok(_) => {}
+                }
+                let source = win::foreground_app();
+                let excluded = state.store.excluded_apps().unwrap_or_default();
+                if is_app_excluded(&source, &excluded) {
+                    continue;
+                }
+                match win::read_clipboard() {
+                    Ok(item) => item,
+                    Err(error) => {
+                        eprintln!("[soul-clip] 读取剪贴板失败：{error}");
+                        None
+                    }
+                }
+            };
+            if let Some(item) = captured {
+                match state.store.insert(item) {
                     Ok(_) => {
                         let _ = handle.emit("history-changed", ());
                         refresh_tray_tooltip(&handle);
                     }
                     Err(error) => eprintln!("[soul-clip] 写入记录失败：{error}"),
-                },
-                Ok(None) => {}
-                Err(error) => eprintln!("[soul-clip] 读取剪贴板失败：{error}"),
+                }
             }
         }
     });
@@ -782,6 +820,7 @@ pub fn run(args: Vec<String>) {
                 store,
                 _gui_lock: gui_lock,
                 previous_window: AtomicI64::new(0),
+                last_external_window: AtomicI64::new(0),
                 ignore_sequence: AtomicU32::new(0),
                 hotkey: Mutex::new(initial_hotkey),
                 hotkey_registered: AtomicBool::new(false),

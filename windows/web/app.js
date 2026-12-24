@@ -270,7 +270,7 @@
     capacityValue.textContent = `${status.capacityItems} 条 · ${formatBytes(status.capacityBytes)}`;
     const usageRatio = status.capacityBytes > 0 ? Math.min(100, (status.usageBytes / status.capacityBytes) * 100) : 0;
     usageBar.style.setProperty('--used', `${usageRatio.toFixed(1)}%`);
-    usageDesc.textContent = `${status.count} 条记录 · 数据库、图片与缩略图`;
+    usageDesc.textContent = `${status.count} 条记录 · 条目内容、图片与缩略图`;
     usageValue.textContent = formatBytes(status.usageBytes);
     dataDir.textContent = status.dataDir;
     versionLabel.textContent = `soul 粘贴板 ${status.versionString}`;

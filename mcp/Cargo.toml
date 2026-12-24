@@ -2,7 +2,7 @@
 name = "soul-clip-mcp"
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "AGPL-3.0-only"
 rust-version = "1.88"
 description = "soul 粘贴板的 MCP 适配程序：把 MCP 工具调用转换为应用 CLI 的一次调用"
 publish = false

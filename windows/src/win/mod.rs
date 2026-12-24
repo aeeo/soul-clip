@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::mem::size_of;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
@@ -164,6 +164,19 @@ pub fn clipboard_sequence() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
 }
 
+static CLIPBOARD_CAPTURE_LOCK: Mutex<()> = Mutex::new(());
+
+/// 串行化“写入自己的剪贴板并登记忽略序号”与“轮询线程判定序号并读取内容”。
+///
+/// 只在写完之后才记录 ignore_sequence 会留下窗口：轮询线程可能在写入和登记之间
+/// 读到新序号，把刚写回的富文本降级条目当成用户复制而写进历史。两端都持有这把
+/// 锁，轮询线程就不可能观察到“已写入但尚未登记”的中间状态。
+pub fn lock_clipboard_capture() -> MutexGuard<'static, ()> {
+    CLIPBOARD_CAPTURE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 pub fn foreground_window() -> Option<isize> {
     let hwnd = unsafe { GetForegroundWindow() };
     if hwnd.0.is_null() {
@@ -237,6 +250,11 @@ pub fn foreground_window_if_external() -> Option<isize> {
         return None;
     }
     Some(hwnd.0 as isize)
+}
+
+/// 发粘贴键前复核：`handle` 仍是前台窗口，且不属于本进程。
+pub fn is_foreground_external(handle: isize) -> bool {
+    foreground_window_if_external() == Some(handle)
 }
 
 pub fn cursor_position() -> Option<(i32, i32)> {

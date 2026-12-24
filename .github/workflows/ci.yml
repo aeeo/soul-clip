@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: '要检查的 ref；release 调用时传 tag，留空用触发提交'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: macOS Swift
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mcp -> target
+
+      - name: Swift tests
+        run: swift test --package-path macos
+
+      - name: Build SoulClip.app
+        run: bash macos/scripts/build-app.sh release
+
+      - name: Verify bundle signature
+        run: codesign --verify --strict --verbose=2 macos/build/SoulClip.app
+
+      - name: Development MCP bridge
+        run: node mcp/dev-bridge.mjs --list
+
+      - name: Acceptance
+        run: node accept.mjs
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: soul-clip-macos
+          path: |
+            macos/build/SoulClip.app
+            build/acceptance.json
+
+  windows:
+    name: Windows Tauri 2 + Rust
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            windows -> target
+            mcp -> target
+
+      - name: Rust library tests
+        run: cargo test --locked --manifest-path windows/Cargo.toml --lib --no-default-features
+
+      - name: MCP helper tests
+        run: cargo test --locked --manifest-path mcp/Cargo.toml
+
+      - name: Package Windows x64 portable zip
+        run: node scripts/package-windows.mjs
+
+      - name: Development MCP bridge
+        run: node mcp/dev-bridge.mjs --list
+
+      - name: Acceptance
+        run: node accept.mjs
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: soul-clip-windows-x64
+          path: |
+            dist
+            build/windows-x64
+            build/acceptance.json

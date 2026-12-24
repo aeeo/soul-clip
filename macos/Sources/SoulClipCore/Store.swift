@@ -239,8 +239,8 @@ public final class ClipboardStore: @unchecked Sendable {
             """
         )
         let current = try sqlScalarInt(db, "SELECT COALESCE(MAX(version), 0) FROM migrations")
-        if current > 1 {
-            throw ClipError("数据库版本 \(current) 高于本程序支持的 1；未修改")
+        if current > 2 {
+            throw ClipError("数据库版本 \(current) 高于本程序支持的 2；未修改")
         }
         if current < 1 {
             let excluded = (try? String(
@@ -273,6 +273,32 @@ public final class ClipboardStore: @unchecked Sendable {
                     sqlBind(insert, 2, value)
                     try sqlStepDone(db, insert)
                 }
+                try sqlExec(db, "COMMIT")
+            } catch {
+                _ = try? sqlExec(db, "ROLLBACK")
+                throw error
+            }
+        }
+        if current < 2 {
+            // 排序序号：同一秒内 A → B → 再复制 A 时，只有单调递增的 touch_seq
+            // 才能保证去重后的 A 一定排到最前（updated_at 只有秒级，id 又不变）。
+            try sqlExec(db, "BEGIN IMMEDIATE")
+            do {
+                try sqlExec(
+                    db,
+                    """
+                    ALTER TABLE items ADD COLUMN touch_seq INTEGER NOT NULL DEFAULT 0;
+                    CREATE INDEX IF NOT EXISTS idx_items_touch
+                      ON items(pinned DESC, touch_seq DESC);
+                    """
+                )
+                let statement = try sqlPrepare(
+                    db,
+                    "INSERT INTO migrations(version, applied_at) VALUES (2, ?1)"
+                )
+                defer { sqlite3_finalize(statement) }
+                sqlBind(statement, 1, nowSecs())
+                try sqlStepDone(db, statement)
                 try sqlExec(db, "COMMIT")
             } catch {
                 _ = try? sqlExec(db, "ROLLBACK")
@@ -318,9 +344,15 @@ public final class ClipboardStore: @unchecked Sendable {
 
     public func excludedApps() throws -> [String] {
         try withDB { db in
-            let raw = setting(db, "excluded_apps") ?? "[]"
-            let decoded = (try? JSONDecoder().decode([String].self, from: Data(raw.utf8))) ?? []
-            return decoded.isEmpty ? defaultExcludedAppsMacOS() : decoded
+            // 只有“没有这个设置”才回退默认名单；显式保存的空数组必须原样返回，
+            // 否则用户永远无法清空排除名单。
+            guard let raw = setting(db, "excluded_apps") else {
+                return defaultExcludedAppsMacOS()
+            }
+            guard let decoded = try? JSONDecoder().decode([String].self, from: Data(raw.utf8)) else {
+                return defaultExcludedAppsMacOS()
+            }
+            return decoded
         }
     }
 
@@ -446,15 +478,14 @@ public final class ClipboardStore: @unchecked Sendable {
     }
 
     @discardableResult
-    func insert(_ item: NewItem) throws -> ItemRow {
+    func insert(_ item: NewItem, now: Int64 = nowSecs()) throws -> ItemRow {
         try withDB { db in
             let (blobPath, thumbPath) = try writeImageFiles(item)
             let metaText: String? = item.meta.flatMap {
                 try? String(data: JSONEncoder().encode($0), encoding: .utf8)
             }
-            let now = nowSecs()
             try sqlExec(db, "BEGIN IMMEDIATE")
-            let row: ItemRow
+            let storedRow: ItemRow
             do {
                 let statement = try sqlPrepare(
                     db,
@@ -462,8 +493,11 @@ public final class ClipboardStore: @unchecked Sendable {
                     INSERT INTO items (
                       kind, text, plain_text, preview, hash, blob_path, thumb_path,
                       source_bundle, source_name, source_icon, meta, pinned, truncated,
-                      byte_size, created_at, updated_at
-                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?13, ?14, ?14)
+                      byte_size, created_at, updated_at, touch_seq
+                    ) VALUES (
+                      ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?13, ?14, ?14,
+                      (SELECT COALESCE(MAX(touch_seq), 0) + 1 FROM items)
+                    )
                     ON CONFLICT(hash) DO UPDATE SET
                       kind = excluded.kind,
                       text = excluded.text,
@@ -477,7 +511,8 @@ public final class ClipboardStore: @unchecked Sendable {
                       meta = excluded.meta,
                       truncated = excluded.truncated,
                       byte_size = excluded.byte_size,
-                      updated_at = excluded.updated_at
+                      updated_at = excluded.updated_at,
+                      touch_seq = excluded.touch_seq
                     """
                 )
                 defer { sqlite3_finalize(statement) }
@@ -499,14 +534,14 @@ public final class ClipboardStore: @unchecked Sendable {
                 guard let inserted = try row(byHash: item.hash, db: db) else {
                     throw ClipError("读回新条目失败")
                 }
-                row = inserted
+                storedRow = inserted
                 try sqlExec(db, "COMMIT")
             } catch {
                 _ = try? sqlExec(db, "ROLLBACK")
                 throw error
             }
             try prune(db)
-            return row
+            return storedRow
         }
     }
 
@@ -564,7 +599,7 @@ public final class ClipboardStore: @unchecked Sendable {
             let safeOffset = Int64(max(offset, 0))
             let sql = """
                 SELECT \(selectColumns) FROM items\(whereClause)
-                ORDER BY pinned DESC, updated_at DESC, id DESC LIMIT ? OFFSET ?
+                ORDER BY pinned DESC, touch_seq DESC, updated_at DESC, id DESC LIMIT ? OFFSET ?
                 """
             let statement = try sqlPrepare(db, sql)
             defer { sqlite3_finalize(statement) }
@@ -679,7 +714,7 @@ public final class ClipboardStore: @unchecked Sendable {
     }
 
     public func count() throws -> Int {
-        try withDB { db in Int(sqlScalarInt(db, "SELECT COUNT(*) FROM items")) }
+        try withDB { db in Int(try sqlScalarInt(db, "SELECT COUNT(*) FROM items")) }
     }
 
     public func countsByKind() throws -> [String: Int] {
@@ -701,10 +736,6 @@ public final class ClipboardStore: @unchecked Sendable {
         }
     }
 
-    private func fileSize(_ url: URL) -> UInt64 {
-        ((try? fileManager.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.uint64Value ?? 0
-    }
-
     private func directorySize(_ url: URL) -> UInt64 {
         guard let enumerator = fileManager.enumerator(
             at: url,
@@ -721,13 +752,34 @@ public final class ClipboardStore: @unchecked Sendable {
         return total
     }
 
-    public func usageBytes() -> UInt64 {
-        let db = databaseURL
-        return fileSize(db)
-            + fileSize(URL(fileURLWithPath: db.path + "-wal"))
-            + fileSize(URL(fileURLWithPath: db.path + "-shm"))
+    /// 容量只统计“活数据”：行内实际保存的字节，加上仍被引用的图片与缩略图。
+    ///
+    /// 不能把 SQLite 主库 / WAL / SHM 的文件大小算进容量：DELETE 不会立刻把页还给
+    /// 文件系统（默认 auto_vacuum=0，VACUUM 不能在事务里跑，WAL 下还要 checkpoint），
+    /// 若按文件大小淘汰，删完指标不降，循环会把所有非固定项删光，新条目也会立刻被删。
+    private func storedContentBytes(_ db: OpaquePointer) throws -> UInt64 {
+        let sql = """
+            SELECT COALESCE(SUM(
+              LENGTH(CAST(COALESCE(text, '') AS BLOB)) +
+              LENGTH(CAST(COALESCE(plain_text, '') AS BLOB)) +
+              LENGTH(CAST(COALESCE(preview, '') AS BLOB)) +
+              LENGTH(CAST(COALESCE(source_bundle, '') AS BLOB)) +
+              LENGTH(CAST(COALESCE(source_name, '') AS BLOB)) +
+              LENGTH(CAST(COALESCE(source_icon, '') AS BLOB)) +
+              LENGTH(CAST(COALESCE(meta, '') AS BLOB))
+            ), 0) FROM items
+            """
+        return UInt64(max(0, try sqlScalarInt(db, sql)))
+    }
+
+    private func usageBytes(_ db: OpaquePointer) throws -> UInt64 {
+        try storedContentBytes(db)
             + directorySize(imagesURL)
             + directorySize(thumbsURL)
+    }
+
+    public func usageBytes() -> UInt64 {
+        ((try? withDB { db in try usageBytes(db) }) ?? 0)
     }
 
     private func prune(_ db: OpaquePointer) throws {
@@ -736,13 +788,13 @@ public final class ClipboardStore: @unchecked Sendable {
         while true {
             let count = try sqlScalarInt(db, "SELECT COUNT(*) FROM items")
             let overCount = count > capItems
-            let overBytes = usageBytes() > UInt64(capBytes)
+            let overBytes = try usageBytes(db) > UInt64(capBytes)
             if !overCount && !overBytes {
                 break
             }
             let statement = try sqlPrepare(
                 db,
-                "SELECT \(selectColumns) FROM items WHERE pinned = 0 ORDER BY updated_at ASC, id ASC LIMIT 1"
+                "SELECT \(selectColumns) FROM items WHERE pinned = 0 ORDER BY touch_seq ASC, updated_at ASC, id ASC LIMIT 1"
             )
             let code = sqlite3_step(statement)
             guard code == SQLITE_ROW else {
@@ -781,7 +833,7 @@ public final class ClipboardStore: @unchecked Sendable {
 
     public func hasPendingOpen() throws -> Bool {
         try withDB { db in
-            sqlScalarInt(
+            try sqlScalarInt(
                 db,
                 "SELECT COUNT(*) FROM requests WHERE kind = 'open' AND consumed_at IS NULL"
             ) > 0

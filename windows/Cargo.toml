@@ -2,7 +2,7 @@
 name = "soul-clip-windows"
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "AGPL-3.0-only"
 # tauri 2.x 的当前版本需要 Rust 1.92；Windows 侧由 Tauri 2 + Rust 实现。
 rust-version = "1.92"
 description = "soul 粘贴板的 Windows 实现：Tauri 2 面板、Rust 核心、CLI 与 MCP helper 共用的剪贴板历史"

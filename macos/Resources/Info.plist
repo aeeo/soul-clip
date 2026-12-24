@@ -42,7 +42,7 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
-    <string>MIT License. Made by soul-space.</string>
+    <string>AGPL-3.0-only. Copyright © 2026 aeeo.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 </dict>

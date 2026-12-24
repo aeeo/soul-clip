@@ -7,12 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { runAcceptance } from '../kit/accept.mjs';
-import { validateProject } from '../kit/contract.mjs';
+import { runAcceptance } from './tools/accept.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const manifest = JSON.parse(fs.readFileSync(path.join(here, 'project.json'), 'utf8'));
-const project = { dir: 'soul-clip', abs: here, manifest };
 const windows = process.platform === 'win32';
 const darwin = process.platform === 'darwin';
 
@@ -60,13 +57,6 @@ function existsNonEmpty(file) {
 }
 
 const checks = [
-  {
-    id: 'contract-valid',
-    run: async () => {
-      const issues = validateProject(project);
-      return issues.length === 0 ? { ok: true } : { ok: false, reason: issues.join('；') };
-    },
-  },
   {
     id: 'build-artifacts',
     platforms: ['darwin', 'win32'],

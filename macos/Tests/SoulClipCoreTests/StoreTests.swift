@@ -18,8 +18,16 @@ final class StoreTests: XCTestCase {
         }
     }
 
-    private func insertText(_ text: String, source: String = "Test") throws -> ItemRow {
-        try store.insert(ClipboardStore.newTextItem(text, sourceName: source))
+    private func insertText(
+        _ text: String,
+        source: String = "Test",
+        now: Int64? = nil
+    ) throws -> ItemRow {
+        let item = ClipboardStore.newTextItem(text, sourceName: source)
+        if let now {
+            return try store.insert(item, now: now)
+        }
+        return try store.insert(item)
     }
 
     private func itemForHTML(_ html: String, plain: String) -> NewItem {
@@ -122,6 +130,43 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(try store.excludedApps(), ["Safari"])
         try store.setHotkey("cmd+option+v")
         XCTAssertEqual(try store.hotkey(), "cmd+option+v")
+    }
+
+    func testExplicitEmptyExcludedAppsStaysEmpty() throws {
+        XCTAssertFalse(try store.excludedApps().isEmpty)
+        let saved = try store.setExcludedApps([])
+        XCTAssertEqual(saved, [])
+        XCTAssertEqual(try store.excludedApps(), [])
+        XCTAssertEqual(
+            try store.status(secureInput: false, accessibility: false, hotkeyRegistered: false)
+                .excludedApps,
+            []
+        )
+    }
+
+    func testDedupeKeepsMostRecentAtTopWithinSameSecond() throws {
+        _ = try insertText("A", now: 1_700_000_000)
+        _ = try insertText("B", now: 1_700_000_000)
+        let copiedAgain = try insertText("A", now: 1_700_000_000)
+        let (items, total) = try store.list(query: nil, kind: nil)
+        XCTAssertEqual(total, 2)
+        XCTAssertEqual(items.first?.id, copiedAgain.id)
+        XCTAssertEqual(items.first?.preview, "A")
+        XCTAssertEqual(items.map(\.preview), ["A", "B"])
+    }
+
+    func testByteCapacityEvictsOneItemInsteadOfDeletingEverything() throws {
+        try store.setSettingString("capacity_bytes", "4096")
+        let first = try insertText(String(repeating: "a", count: 1_200))
+        let second = try insertText(String(repeating: "b", count: 1_200))
+        XCTAssertEqual(try store.count(), 1)
+        XCTAssertNil(try store.get(first.id))
+        XCTAssertNotNil(try store.get(second.id))
+        let third = try insertText(String(repeating: "c", count: 1_200))
+        XCTAssertEqual(try store.count(), 1)
+        XCTAssertNotNil(try store.get(third.id))
+        let (items, _) = try store.list(query: nil, kind: nil)
+        XCTAssertEqual(items.first?.id, third.id)
     }
 
     func testPlainTextConversion() {
