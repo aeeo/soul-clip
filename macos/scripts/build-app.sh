@@ -14,7 +14,7 @@ if [[ "$CONFIG" != "debug" && "$CONFIG" != "release" ]]; then
 fi
 
 cd "$(dirname "$0")/.."
-ROOT="$(cd ../.. && pwd)"
+ROOT="$(cd .. && pwd)"
 APP_NAME="SoulClip"
 APP="build/${APP_NAME}.app"
 
