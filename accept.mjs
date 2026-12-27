@@ -59,10 +59,9 @@ function existsNonEmpty(file) {
 const checks = [
   {
     id: 'build-artifacts',
-    platforms: ['darwin', 'win32'],
     run: async () => {
       if (!darwin && !windows) {
-        return { skipped: true, reason: `当前平台 ${process.platform} 未声明` };
+        return { ok: false, reason: `当前平台 ${process.platform} 未声明` };
       }
       const missing = Object.entries(paths)
         .filter(([key, value]) => key !== 'plist' && !existsNonEmpty(value))

@@ -221,6 +221,9 @@ for (const binary of binaries) {
 fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(stage, 'LICENSE'));
 
 const validationDir = fs.mkdtempSync(path.join(os.tmpdir(), 'soul-clip-package-'));
+// fail() 直接退出时不会执行 finally，退出前也要同步清理本轮校验目录。
+const cleanupValidation = () => fs.rmSync(validationDir, { recursive: true, force: true });
+process.once('exit', cleanupValidation);
 const validationEnv = {
   ...process.env,
   SOUL_APP_DATA_DIR: validationDir,
@@ -275,7 +278,8 @@ const expectedTools = [
 if (toolNames.join(',') !== expectedTools.join(',')) {
   fail(`MCP 工具清单不符：${toolNames.join(',')}`);
 }
-fs.rmSync(validationDir, { recursive: true, force: true });
+process.off('exit', cleanupValidation);
+cleanupValidation();
 
 const readme = `SoulClip ${VERSION} — Windows x64 便携版（未签名预览）
 ============================================================
